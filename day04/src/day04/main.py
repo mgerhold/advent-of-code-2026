@@ -1,117 +1,64 @@
-from enum import Enum
 from pathlib import Path
-from typing import Final, final
+from typing import Final
 
 
-@final
-class Color(Enum):
-    RED = "r"
-    ORANGE = "o"
-    YELLOW = "y"
-    GREEN = "g"
-    BLUE = "b"
-    VIOLET = "v"
+def does_pattern_match(*, pattern: str, window: str) -> bool:
+    for lhs, rhs in zip(pattern, window, strict=False):
+        if lhs != "?" and rhs != "?" and lhs != rhs:
+            return False
+    return True
 
 
-@final
-class InstructionSequence:
-    def __init__(self) -> None:
-        self._instructions: Final[list[Color]] = []
-
-    def add_instruction(self, color: Color) -> None:
-        self._instructions.append(color)
-
-    def remove_last_instruction(self) -> None:
-        self._instructions.pop()
-
-    def matches(self, barcode: str) -> bool:
-        stride: Final = len(self._instructions)
-        for offset, instruction in enumerate(self._instructions):
-            instruction_char = instruction.value
-            index = offset
-            while index < len(barcode):
-                barcode_char = barcode[index]
-                if barcode_char != "?" and barcode_char != instruction_char:
-                    return False
-                index += stride
-        return True
-
-    def __len__(self) -> int:
-        return len(self._instructions)
+def merge_pattern_with_window(*, pattern: str, window: str) -> str:
+    result = ""
+    for lhs, rhs in zip(pattern, window, strict=False):
+        assert lhs == "?" or rhs == "?" or lhs == rhs
+        char = lhs if rhs == "?" else rhs
+        result += char
+    return result
 
 
-def check_line(
-    line: str,
-    *,
-    start_index: int = 0,
-    sequence: InstructionSequence | None = None,
-) -> int | None:
-    if start_index >= len(line):
-        return None
-    if sequence is None:
-        sequence = InstructionSequence()
-    char: Final = line[start_index]
-
-    if char != "?":
-        sequence.add_instruction(Color(char))
-        if sequence.matches(line):
-            result = len(sequence)
-            sequence.remove_last_instruction()
-            return result
-        result = check_line(
-            line,
-            start_index=start_index + 1,
-            sequence=sequence,
-        )
-        sequence.remove_last_instruction()
-        return result
-
-    shortest_instruction_sequence: int | None = None
-    for color in Color:
-        sequence.add_instruction(color)
-        if sequence.matches(line):
-            result = len(sequence)
-            sequence.remove_last_instruction()
-            return result
-
-        if isinstance(
-            result := check_line(
-                line,
-                start_index=start_index + 1,
-                sequence=sequence,
-            ),
-            int,
-        ):
-            shortest_instruction_sequence = (
-                result
-                if shortest_instruction_sequence is None
-                else min(
-                    shortest_instruction_sequence,
-                    result,
-                )
+def create_windows(line: str, window_length: int) -> list[str]:
+    return [
+        line[
+            window_index * window_length : min(
+                (window_index + 1) * window_length, len(line)
             )
-        sequence.remove_last_instruction()
+        ]
+        for window_index in range(len(line) // window_length + 1)
+    ]
 
-    if shortest_instruction_sequence is not None:
-        return shortest_instruction_sequence
 
-    if start_index == 0:
-        raise RuntimeError("Unable to find matching instruction sequence.")
-    return None
+def find_shortest_solution(line: str) -> int:
+    for pattern_length in range(1, len(line) + 1):
+        pattern = "?" * pattern_length
+        windows = create_windows(line, pattern_length)
+        pattern_is_possible = True
+        for window in windows:
+            pattern = merge_pattern_with_window(pattern=pattern, window=window)
+            pattern_matches_all_windows = all(
+                does_pattern_match(pattern=pattern, window=window) for window in windows
+            )
+            if not pattern_matches_all_windows:
+                pattern_is_possible = False
+                break
+        if pattern_is_possible:
+            return pattern_length
+    raise RuntimeError("This should be unreachable.")
 
 
 def main() -> None:
-    with Path("input.txt").open() as file:
-        sum = 0
-        for line_index, line in enumerate(file):
-            line = line.strip()
-            if not line:
-                continue
-            result = check_line(line)
-            assert result is not None
-            print(f"{line_index + 1}: {line}, sequence length: {result}")
-            sum += result
-    print(f"Sum: {sum}")
+    part1_result: Final = sum(
+        find_shortest_solution(line)
+        for line in Path("example.txt").read_text().split("\n")
+        if line
+    )
+    print(f"Part 1: {part1_result}")
+
+    part2_result: Final = find_shortest_solution(
+        Path("example2.txt").read_text().replace("\n", "").strip()
+    )
+    print(f"Part 2: {part2_result}")
 
 
 if __name__ == "__main__":
