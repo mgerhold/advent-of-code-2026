@@ -1,12 +1,19 @@
 use std::collections::HashSet;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RunMode {
     Example,
     RealInput,
 }
 
-const RUN_MODE: RunMode = RunMode::RealInput;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Part1,
+    Part2,
+}
+
+const RUN_MODE: RunMode = RunMode::Example;
+const PART: Part = Part::Part2;
 
 #[derive(Debug, Clone, Copy)]
 enum Button {
@@ -74,15 +81,28 @@ impl<'a> FancyMicrowave<'a> {
 fn explore_possibilities(
     microwave: FancyMicrowave<'_>,
     explored: &mut HashSet<u64>,
+    seen_display_values: &mut HashSet<u64>,
     num_steps_remaining: usize,
 ) {
+    if seen_display_values.contains(&microwave.display_value) {
+        return;
+    }
+    seen_display_values.insert(microwave.display_value);
+    if PART == Part::Part2 && microwave.display_value > 9999 {
+        return;
+    }
     explored.insert(microwave.display_value);
     if num_steps_remaining == 0 {
         return;
     }
     for button in microwave.buttons {
         let new_microwave = microwave.press(button);
-        explore_possibilities(new_microwave, explored, num_steps_remaining - 1);
+        explore_possibilities(
+            new_microwave,
+            explored,
+            seen_display_values,
+            num_steps_remaining - 1,
+        );
     }
 }
 
@@ -119,7 +139,17 @@ fn main() {
     };
     let microwave = FancyMicrowave::new(microwave);
     let mut possibilities = HashSet::new();
-    explore_possibilities(microwave, &mut possibilities, 3);
+    let num_steps = match PART {
+        Part::Part1 => 3,
+        Part::Part2 => usize::MAX,
+    };
+    let mut seen_display_values = HashSet::new();
+    explore_possibilities(
+        microwave,
+        &mut possibilities,
+        &mut seen_display_values,
+        num_steps,
+    );
     let mut possibilities = possibilities.into_iter().collect::<Vec<_>>();
     possibilities.sort();
     for possibility in &possibilities {
