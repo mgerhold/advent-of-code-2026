@@ -1,9 +1,11 @@
+from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final, NamedTuple, final
 
 import sympy  # type: ignore[reportUnknownVariableType]
-from sympy import Symbol, linsolve
+from PIL import Image
+from sympy import Add, Integer, Rational, Symbol, linsolve
 
 # A = (10606,13707)
 # B = A + (17,-161)
@@ -130,21 +132,87 @@ def main() -> None:
                     )
                 )
 
-    print("Equations:")
-    for equation in equations:
-        print(f"  {equation}")
+    # print("Equations:")
+    # for equation in equations:
+    #     print(f"  {equation}")
     all_symbols = list(symbols_by_name.values())
     solution = linsolve(
         equations,
         all_symbols,
     )
     solutions_by_symbol = {}
+    points = defaultdict(lambda: [None, None])
     for symbol, sol in zip(all_symbols, next(iter(solution))):
-        solutions_by_symbol[symbol] = sol
+        if isinstance(sol, (Integer, Rational)):
+            solutions_by_symbol[symbol] = int(sol)
+            stripped, kind = str(symbol).split("_")
+            if kind == "x":
+                points[stripped][0] = float(sol)
+            else:
+                assert kind == "y"
+                points[stripped][1] = float(sol)
+        elif isinstance(sol, (Symbol, Add)):
+            # Ignore
+            continue
+        else:
+            # assert False
+            print(f"{symbol=}: {sol}, {type(sol)}")
+    # pprint.pprint(points)
+    points = {
+        (int(position[0]), int(position[1])): name
+        for (name, position) in points.items()
+        if position[0].is_integer() and position[1].is_integer()
+    }
+    min_x = min(point[0] for point in points)
+    min_y = min(point[1] for point in points)
+    max_x = max(point[0] for point in points)
+    max_y = max(point[1] for point in points)
+    width = max_x - min_x + 1
+    height = max_y - min_y + 1
+    print(f"{min_x=}, {min_y=}, {max_x=}, {max_y=}, {width=}, {height=}")
+
+    for point in points:
+        neighbors = [(point[0] + 1, point[1] + 1)]
+        if all(neighbor in points for neighbor in neighbors):
+            print("Neighbors found at {point}")
+
+    image = Image.new(mode="1", size=(width, height), color=255)
+    pixels = image.load()
+    size = 5
+    for point in points:
+        for dx in range(-size, size + 1):
+            for dy in range(-size, size + 1):
+                x = point[0] - min_x + dx
+                y = point[1] - min_y + dy
+                if x > 0 and y > 0 and x < width and y < height:
+                    pixels[x, y] = 0
+    image.save("image.png")
+
+    with Path("out.txt").open(mode="w") as file:
+        for row_index in range(height):
+            line = " " * width
+            for column_index in range(width):
+                x = min_x + column_index
+                y = min_y + row_index
+                name = points.get((x, y))
+                if name is None:
+                    continue
+                left = line[:column_index]
+                right = line[column_index + len(name) :]
+                name = name[: min(len(name), width - column_index)]
+                line = left + name + right
+                print(f"done: {line}")
+
+            assert len(line) == width, f"{len(line) = }, {width = }, {line = }"
+            file.write(f"{line}\n")
 
     print(
         f"{solutions_by_symbol[symbols_by_name['SHOVEL_x']]},"
         + f"{solutions_by_symbol[symbols_by_name['SHOVEL_y']]}",
+    )
+    print(
+        f"{solutions_by_symbol[symbols_by_name['X_x']]},"
+        + f"{solutions_by_symbol[symbols_by_name['X_y']]}",
     )
 
 
