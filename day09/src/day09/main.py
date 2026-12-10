@@ -109,6 +109,7 @@ class Map:
         while self._num_damaged_tiles() > 0:
             if not self._fill_gap():
                 raise RuntimeError
+            print(self)
 
     def _fill_gap(self) -> bool:
         gap: Final = self._find_first_gap()
@@ -143,17 +144,36 @@ class Map:
             )
         return gap_positions
 
+    def _do_contain_a_loop(self, positions: set[tuple[int, int]]) -> bool:
+        positions_to_check: Final = {
+            position
+            for position in positions
+            if self._tiles[position[0]][position[1]].is_trace()
+        }
+        while positions_to_check:
+            part_of_loop, form_a_loop = self._collect_loop_positions(
+                positions_to_check.pop()
+            )
+            if form_a_loop:
+                return True
+            positions_to_check.difference_update(part_of_loop)
+        return False
+
     def _flood_gap(
         self,
         positions: set[tuple[int, int]],
     ) -> bool:
         if not positions:
             return True
+        if self._do_contain_a_loop(positions):
+            print("not a valid filling since it contains a loop")
+            return False
         if not self._is_gap_solvable(positions):
             return False
 
         unambiguous_positions_existed = True
         iteration = 0
+        num_removed = 0
         while unambiguous_positions_existed:
             iteration += 1
             unambiguous_positions_existed = False
@@ -179,14 +199,19 @@ class Map:
                 #     f"Iteration {iteration}: These positions were unambiguous and have been filled: {filled_positions}"
                 # )
                 positions.difference_update(filled_positions)
-                if not self._is_gap_solvable(positions) or not self._is_valid():
-                    # print("not solvable")
+                num_removed += len(filled_positions)
+                if not self._is_valid() or not self._is_gap_solvable(positions) or not self._loop_check():
                     return False
+                # if not self._is_gap_solvable(positions) or not self._is_valid():
+                # print("not solvable")
+                # return False
 
+        if num_removed > 0:
+            print(f"removed {num_removed} in {iteration} iterations")
         # print(self)
 
         if not positions:
-            return self._flood_gap(positions)
+            return self._flood_gap(positions.copy())
 
         queue: Final = [
             (
@@ -260,7 +285,7 @@ class Map:
 
     def _loop_check(self) -> bool:
         """
-        Returns `False` if a loop that does not cover all trace positions.
+        Returns `False` if there is a loop that does not cover all trace positions.
         """
         trace_positions: Final = self._collect_all_trace_positions()
         positions_to_check: Final = trace_positions.copy()
@@ -350,7 +375,7 @@ class Map:
                 > 1
                 for row_index, column_index in gap_positions
             )
-            and self._loop_check()
+            # and self._loop_check()
         )
 
     def _num_damaged_tiles(self) -> int:
@@ -617,7 +642,7 @@ def main() -> None:
             assert actual_time == expected_time
     else:
         map_ = Map.from_file(Path("examples/example03.txt"))
-        # map_ = Map.from_file(Path("input.txt"))
+        #map_ = Map.from_file(Path("input.txt"))
         map_.resolve()
         print(map_)
         print_time = map_.calculate_print_time()
