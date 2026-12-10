@@ -251,6 +251,10 @@ class Map:
                 if copy._flood_gap(gap_positions_for_copy.copy()):
                     self._tiles = copy._tiles
                     return True
+            
+            # No matter what we would put into this position, it will not work. Therefore,
+            # we need not check any other positions.
+            return False
 
         return False
 
@@ -641,7 +645,7 @@ def main() -> None:
             print(f"{expected_time = }, {actual_time = }")
             assert actual_time == expected_time
     else:
-        map_ = Map.from_file(Path("examples/example03.txt"))
+        map_ = Map.from_file(Path("examples/example04.txt"))
         #map_ = Map.from_file(Path("input.txt"))
         map_.resolve()
         print(map_)
