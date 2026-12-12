@@ -62,6 +62,25 @@ class Map:
                 },
             )
 
+        self._shelter_positions_by_start_position: Final = {
+            start_position: self._find_shelter_position(start_position)
+            for start_position in start_positions
+        }
+
+    def _find_shelter_position(self, start_position: Position) -> Position:
+        for column_index in range(start_position.column, self.width):
+            for row_index in range(start_position.row, self.height):
+                if self._rows[row_index][column_index] == TileType.SHELTER:
+                    return Position(
+                        row=row_index,
+                        column=column_index,
+                    )
+        msg: Final = (
+            "Unable to find shelter position belonging "
+            + f"to start position {start_position}"
+        )
+        raise ValueError(msg)
+
     @property
     def width(self) -> int:
         return len(self._rows[0])
@@ -71,27 +90,17 @@ class Map:
         return len(self._rows)
 
     def find_paths(self) -> list[PathInfo]:
-        shelter_positions: Final = {
-            position
-            for position in self._walkable_positions
-            if self._rows[position.row][position.column] == TileType.SHELTER
-        }
-        result: Final[list[PathInfo]] = []
-        for start_position in self._start_positions:
-            found_paths: list[PathInfo] = []
-            for shelter_position in shelter_positions:
-                try:
-                    path = find_path(
-                        self._graph,
-                        start_position.to_node_id(self.width),
-                        shelter_position.to_node_id(self.width),
-                    )
-                except NoPathError:
-                    continue
-                found_paths.append(path)
-            assert len(found_paths) == 1
-            result.extend(found_paths)
-        return result
+        return [
+            find_path(
+                self._graph,
+                start_position.to_node_id(self.width),
+                shelter_position.to_node_id(self.width),
+            )
+            for (
+                start_position,
+                shelter_position,
+            ) in self._shelter_positions_by_start_position.items()
+        ]
 
     def _get_walkable_neighbors(self, position: Position) -> set[Position]:
         candidates: Final = {
