@@ -12,6 +12,13 @@ class TileType(Enum):
     PATH = auto()
     SHELTER = auto()
 
+    def is_walkable(self) -> bool:
+        match self:
+            case TileType.TIME_CRYSTAL:
+                return False
+            case TileType.PATH | TileType.SHELTER:
+                return True
+
 
 @final
 class Position(NamedTuple):
@@ -27,6 +34,19 @@ class Position(NamedTuple):
             row=node_id // map_width,
             column=node_id % map_width,
         )
+
+
+@final
+class MapState(NamedTuple):
+    robot_positions: tuple[Position, ...]
+
+
+@final
+class Direction(Enum):
+    UP = auto()
+    DOWN = auto()
+    LEFT = auto()
+    RIGHT = auto()
 
 
 @final
@@ -66,6 +86,55 @@ class Map:
             start_position: self._find_shelter_position(start_position)
             for start_position in start_positions
         }
+
+    def get_initial_state(self) -> MapState:
+        return MapState(tuple(self._start_positions))
+
+    def get_next_state(
+        self,
+        current_state: MapState,
+        direction: Direction,
+    ) -> MapState:
+        return MapState(
+            tuple(
+                self._move_robot(robot_position, direction)
+                for robot_position in current_state.robot_positions
+            )
+        )
+
+    def are_all_robots_in_shelters(self, map_state: MapState) -> bool:
+        return all(
+            self._rows[robot_position.row][robot_position.column] == TileType.SHELTER
+            for robot_position in map_state.robot_positions
+        )
+
+    def rate_state(self, map_state: MapState) -> float:
+        return sum(
+            (robot_position.row - shelter_position.row) ** 2
+            + (robot_position.column - shelter_position.column)
+            for robot_position, shelter_position in zip(
+                map_state.robot_positions,
+                self._shelter_positions_by_start_position.values(),
+                strict=True,
+            )
+        )
+
+    def _move_robot(self, position: Position, direction: Direction) -> Position:
+        match direction:
+            case Direction.UP:
+                target_position = Position(position.row - 1, position.column)
+            case Direction.DOWN:
+                target_position = Position(position.row + 1, position.column)
+            case Direction.LEFT:
+                target_position = Position(position.row, position.column - 1)
+            case Direction.RIGHT:
+                target_position = Position(position.row, position.column + 1)
+        if self._is_walkable(target_position):
+            return target_position
+        return position
+
+    def _is_walkable(self, position: Position) -> bool:
+        return self._rows[position.row][position.column].is_walkable()
 
     def _find_shelter_position(self, start_position: Position) -> Position:
         for column_index in range(start_position.column, self.width):
@@ -147,8 +216,40 @@ def read_maps_from_file(path: Path) -> list[Map]:
     return result
 
 
+def solve_part2(map_: Map) -> int:
+    initial_state: Final = map_.get_initial_state()
+    seen_states: Final[set[MapState]] = {initial_state}
+    instruction_chains = [
+        ([direction], next_state)
+        for direction in Direction
+        if (next_state := map_.get_next_state(initial_state, direction))
+        not in seen_states
+    ]
+    while True:
+        new_chains: list[tuple[list[Direction], MapState]] = []
+        for instructions, map_state in instruction_chains:
+            new_chains.extend(
+                (instructions + [direction], next_state)
+                for direction in Direction
+                if (next_state := map_.get_next_state(map_state, direction))
+                not in seen_states
+            )
+            new_states = {state for _, state in new_chains}
+            for this_states_instructions, state in new_chains:
+                if map_.are_all_robots_in_shelters(state):
+                    print("solution found")
+                    return len(this_states_instructions)
+            seen_states.update(new_states)
+        assert new_chains, "no more valid directions to explore"
+        instruction_chains = new_chains
+        longest_instruction_chain_length = max(
+            len(instructions) for instructions, _ in instruction_chains
+        )
+        # print(f"{longest_instruction_chain_length}")
+
+
 def main() -> None:
-    maps: Final = read_maps_from_file(Path("input.txt"))
+    maps: Final = read_maps_from_file(Path("example.txt"))
     product = 1
     for map_ in maps:
         paths = map_.find_paths()
@@ -157,6 +258,13 @@ def main() -> None:
             instructions_for_current_map += len(path.nodes) - 1
         product *= instructions_for_current_map
 
+    print(product)
+
+    product = 1
+    for map_ in maps:
+        result = solve_part2(map_)
+        product *= result
+        print(result)
     print(product)
 
 
