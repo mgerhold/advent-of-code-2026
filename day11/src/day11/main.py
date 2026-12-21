@@ -53,6 +53,10 @@ class Predicate(ABC):
     @abstractmethod
     def __str__(self) -> str: ...
 
+    @abstractmethod
+    def interval(self) -> portion.Interval:
+        """All accumulator values for which the predicate holds."""
+
 
 @final
 class AlwaysTrue(Predicate):
@@ -63,6 +67,10 @@ class AlwaysTrue(Predicate):
     @override
     def __str__(self) -> str:
         return ""
+
+    @override
+    def interval(self) -> portion.Interval:
+        return portion.open(-portion.inf, portion.inf)
 
 
 @final
@@ -105,6 +113,16 @@ class RelationalOperation(Predicate):
             case RelationalOperator.GREATER_THAN:
                 return lhs > rhs
 
+    @override
+    def interval(self) -> portion.Interval:
+        assert isinstance(self._lhs, Accumulator)
+        assert isinstance(self._rhs, Integer)
+        match self._operator:
+            case RelationalOperator.LESS_THAN:
+                return portion.closedopen(-portion.inf, self._rhs.value)
+            case RelationalOperator.GREATER_THAN:
+                return portion.closedopen(self._rhs.value + 1, portion.inf)
+
 
 class Instruction(ABC):
     def __init__(self, predicate: Predicate) -> None:
@@ -121,6 +139,16 @@ class Instruction(ABC):
 
     @abstractmethod
     def _evaluate(self, environment: Environment) -> None: ...
+
+    @final
+    def get_possible_inputs(self, outputs: portion.Interval) -> portion.Interval:
+        """All accumulator values that this instruction maps into `outputs`."""
+        applies: Final = self._predicate.interval()
+        return (applies & self._invert(outputs)) | (~applies & outputs)
+
+    @abstractmethod
+    def _invert(self, outputs: portion.Interval) -> portion.Interval:
+        """All values that the unconditional operation maps into `outputs`."""
 
     @classmethod
     def parse(cls, line: str) -> Instruction:
@@ -179,6 +207,15 @@ class Add(Instruction):
         environment.accumulator += self._addend
 
     @override
+    def _invert(self, outputs: portion.Interval) -> portion.Interval:
+        return outputs.apply(
+            lambda atomic: atomic.replace(
+                lower=lambda bound: bound - self._addend,
+                upper=lambda bound: bound - self._addend,
+            )
+        )
+
+    @override
     def __str__(self) -> str:
         return f"acc = acc + {self._addend} {self._predicate}"
 
@@ -196,6 +233,24 @@ class Subtract(Instruction):
     @override
     def _evaluate(self, environment: Environment) -> None:
         environment.accumulator = self._minuend - environment.accumulator
+
+    @override
+    def _invert(self, outputs: portion.Interval) -> portion.Interval:
+        # Mirrors the half-open integer range `[a, b)` to `[m - b + 1, m - a + 1)`.
+        def mirror(bound: int) -> int:
+            # `portion`'s infinities don't support arithmetic.
+            if bound == portion.inf:
+                return -portion.inf
+            if bound == -portion.inf:
+                return portion.inf
+            return self._minuend - bound + 1
+
+        return outputs.apply(
+            lambda atomic: portion.closedopen(
+                mirror(atomic.upper),
+                mirror(atomic.lower),
+            )
+        )
 
     @override
     def __str__(self) -> str:
@@ -602,30 +657,27 @@ def main() -> None:
     num_lines_to_consider: Final = len(lines)
     environment.accumulator = 2385
     instructions: Final = parse_instructions(lines[:num_lines_to_consider])
-    expression = parse_expression(instructions)
-
-    print(f"{expression}")
 
     start: Final = time.monotonic()
-    possible_inputs = expression.get_possible_inputs(2026)
+    # Integer sets are represented as half-open intervals `[a, b)` so that
+    # neighboring ranges like `[1, 2)` and `[2, 3)` merge automatically.
+    possible_inputs = portion.closedopen(2026, 2027)
+    for instruction in reversed(instructions):
+        possible_inputs = instruction.get_possible_inputs(possible_inputs)
     end: Final = time.monotonic()
     print(f"calculation finished after {float(end - start):} s")
-    print(f"{possible_inputs = }")
-    inputs: Final = list(portion.iterate(possible_inputs, step=1))
-    print(f"{len(inputs) = }")
+    num_inputs: Final = sum(atomic.upper - atomic.lower for atomic in possible_inputs)
+    print(f"{len(possible_inputs) = }")
+    print(f"{num_inputs = }")
 
-    for input_ in inputs:
-        assert isinstance(input_, int)
-        # print(f"{input_ = }")
-        # print(f"{input_}: evaluation yields {expression.evaluate(input_)}")
-        environment.accumulator = input_
-        for line in lines[-num_lines_to_consider::]:
-            instruction = Instruction.parse(line)
-            # print(f"{instruction}")
-            instruction.evaluate(environment)
-            # print(f"  acc after evaluation: {environment.accumulator}")
-        # print(f"part 1 logic yields: {environment.accumulator}")
-        assert environment.accumulator == 2026
+    # Enumerating every input is infeasible, so only the ends of each range
+    # are checked.
+    for atomic in possible_inputs:
+        for input_ in (atomic.lower, atomic.upper - 1):
+            environment.accumulator = input_
+            for instruction in instructions:
+                instruction.evaluate(environment)
+            assert environment.accumulator == 2026
 
 
 
